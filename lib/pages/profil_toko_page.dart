@@ -2,7 +2,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../helpers/database_helper.dart';
 import 'kelola_karyawan_page.dart';
+import 'kelola_pelanggan_page.dart';
 
 class ProfilTokoPage extends StatefulWidget {
   const ProfilTokoPage({super.key});
@@ -19,10 +21,12 @@ class _ProfilTokoPageState extends State<ProfilTokoPage> {
   final _instagramController = TextEditingController();
   bool _sedangMenyimpan = false;
   String _activeCashierName = 'Belum Ditentukan';
+  late Future<int> _jumlahPelanggan;
 
   @override
   void initState() {
     super.initState();
+    _jumlahPelanggan = DatabaseHelper.instance.countPelanggan();
     _muatProfilToko();
   }
 
@@ -171,6 +175,47 @@ class _ProfilTokoPageState extends State<ProfilTokoPage> {
                     label: const Text('Kelola'),
                   ),
                 ],
+              ),
+            ),
+            Card(
+              color: Colors.white,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(14),
+                side: const BorderSide(color: Color(0xFFE2E8F0)),
+              ),
+              child: ListTile(
+                leading: const CircleAvatar(
+                  backgroundColor: Color(0xFF0D9488),
+                  child: Icon(Icons.people_alt, color: Colors.white),
+                ),
+                title: const Text(
+                  'Data Pelanggan & Lokasi GPS',
+                  style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
+                ),
+                subtitle: FutureBuilder<int>(
+                  future: _jumlahPelanggan,
+                  builder: (context, snapshot) => Text(
+                    '${snapshot.data ?? 0} Member Pelanggan Terdaftar',
+                  ),
+                ),
+                trailing: const Icon(
+                  Icons.chevron_right,
+                  color: Color(0xFF1E3A8A),
+                ),
+                onTap: () async {
+                  await Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                      builder: (_) => const KelolaPelangganPage(),
+                    ),
+                  );
+                  if (mounted) {
+                    setState(
+                      () => _jumlahPelanggan =
+                          DatabaseHelper.instance.countPelanggan(),
+                    );
+                  }
+                },
               ),
             ),
             const SizedBox(height: 20),
