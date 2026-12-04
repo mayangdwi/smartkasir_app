@@ -5,6 +5,7 @@ import 'package:sqflite_common_ffi_web/sqflite_ffi_web.dart';
 
 import '../models/karyawan.dart';
 import '../models/pelanggan.dart';
+import '../models/transaksi.dart';
 import '../models/produk.dart';
 
 class DatabaseHelper {
@@ -28,7 +29,8 @@ class DatabaseHelper {
       return databaseFactory.openDatabase(
         filePath,
         options: OpenDatabaseOptions(
-          version: 3,
+          version: 4,
+          onConfigure: _configureDatabase,
           onCreate: _createDB,
           onUpgrade: _onUpgradeDB,
         ),
@@ -39,10 +41,15 @@ class DatabaseHelper {
     final dbFilePath = join(dbPath, filePath);
     return openDatabase(
       dbFilePath,
-      version: 3,
+      version: 4,
+      onConfigure: _configureDatabase,
       onCreate: _createDB,
       onUpgrade: _onUpgradeDB,
     );
+  }
+
+  Future<void> _configureDatabase(Database db) async {
+    await db.execute('PRAGMA foreign_keys = ON');
   }
 
   Future<void> _createDB(Database db, int version) async {
@@ -63,6 +70,7 @@ class DatabaseHelper {
 
     await _createKaryawanTable(db);
     await _createPelangganTable(db);
+    await _createTransaksiTables(db);
     await _seedProdukAwal(db);
 
     await db.rawInsert('''
@@ -74,6 +82,40 @@ class DatabaseHelper {
       VALUES ('Siti Supervisor', '8888', 'Manajer')
     ''');
     await _seedPelangganAwal(db);
+    await _seedTransaksiAwal(db);
+  }
+
+  Future<void> _createTransaksiTables(Database db) async {
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS transaksi (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        nomor_faktur TEXT UNIQUE NOT NULL,
+        tanggal_transaksi TEXT NOT NULL,
+        id_karyawan INTEGER NOT NULL,
+        id_pelanggan INTEGER,
+        total_item INTEGER NOT NULL,
+        total_belanja REAL NOT NULL,
+        nominal_bayar REAL NOT NULL,
+        nominal_kembali REAL NOT NULL,
+        metode_pembayaran TEXT NOT NULL,
+        status_transaksi TEXT NOT NULL DEFAULT 'SELESAI',
+        FOREIGN KEY (id_karyawan) REFERENCES karyawan(id) ON DELETE RESTRICT,
+        FOREIGN KEY (id_pelanggan) REFERENCES pelanggan(id) ON DELETE SET NULL
+      )
+    ''');
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS detail_transaksi (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        id_transaksi INTEGER NOT NULL,
+        id_produk INTEGER NOT NULL,
+        nama_produk TEXT NOT NULL,
+        harga_satuan REAL NOT NULL,
+        jumlah_qty INTEGER NOT NULL,
+        subtotal REAL NOT NULL,
+        FOREIGN KEY (id_transaksi) REFERENCES transaksi(id) ON DELETE CASCADE,
+        FOREIGN KEY (id_produk) REFERENCES produk(id) ON DELETE RESTRICT
+      )
+    ''');
   }
 
   Future<void> _seedProdukAwal(Database db) async {
@@ -123,6 +165,73 @@ class DatabaseHelper {
     });
   }
 
+  Future<void> _seedTransaksiAwal(Database db) async {
+    final rows = await db.rawQuery('SELECT COUNT(*) AS total FROM transaksi');
+    if ((Sqflite.firstIntValue(rows) ?? 0) != 0) return;
+
+    final now = DateTime.now();
+    final dateCode =
+        '${now.year}${now.month.toString().padLeft(2, '0')}${now.day.toString().padLeft(2, '0')}';
+    final timestamp = now.toIso8601String();
+    final firstId = await db.insert('transaksi', {
+      'nomor_faktur': 'INV-$dateCode-001',
+      'tanggal_transaksi': timestamp,
+      'id_karyawan': 1,
+      'id_pelanggan': 1,
+      'total_item': 2,
+      'total_belanja': 33000.0,
+      'nominal_bayar': 50000.0,
+      'nominal_kembali': 17000.0,
+      'metode_pembayaran': 'TUNAI',
+      'status_transaksi': 'SELESAI',
+    });
+    await db.insert('detail_transaksi', {
+      'id_transaksi': firstId,
+      'id_produk': 1,
+      'nama_produk': 'Kopi Susu Gula Aren 250ml',
+      'harga_satuan': 18000.0,
+      'jumlah_qty': 1,
+      'subtotal': 18000.0,
+    });
+    await db.insert('detail_transaksi', {
+      'id_transaksi': firstId,
+      'id_produk': 2,
+      'nama_produk': 'Roti Bakar Cokelat Keju',
+      'harga_satuan': 15000.0,
+      'jumlah_qty': 1,
+      'subtotal': 15000.0,
+    });
+
+    final secondId = await db.insert('transaksi', {
+      'nomor_faktur': 'INV-$dateCode-002',
+      'tanggal_transaksi': timestamp,
+      'id_karyawan': 1,
+      'id_pelanggan': 2,
+      'total_item': 3,
+      'total_belanja': 29000.0,
+      'nominal_bayar': 30000.0,
+      'nominal_kembali': 1000.0,
+      'metode_pembayaran': 'TUNAI',
+      'status_transaksi': 'SELESAI',
+    });
+    await db.insert('detail_transaksi', {
+      'id_transaksi': secondId,
+      'id_produk': 4,
+      'nama_produk': 'Air Mineral 600ml',
+      'harga_satuan': 5000.0,
+      'jumlah_qty': 1,
+      'subtotal': 5000.0,
+    });
+    await db.insert('detail_transaksi', {
+      'id_transaksi': secondId,
+      'id_produk': 5,
+      'nama_produk': 'Keripik Kentang Balado 100g',
+      'harga_satuan': 12000.0,
+      'jumlah_qty': 2,
+      'subtotal': 24000.0,
+    });
+  }
+
   Future<void> _createKaryawanTable(Database db) async {
     await db.execute('''
       CREATE TABLE IF NOT EXISTS karyawan (
@@ -134,11 +243,7 @@ class DatabaseHelper {
     ''');
   }
 
-  Future<void> _onUpgradeDB(
-    Database db,
-    int oldVersion,
-    int newVersion,
-  ) async {
+  Future<void> _onUpgradeDB(Database db, int oldVersion, int newVersion) async {
     await _createKaryawanTable(db);
     if (oldVersion < 2) {
       final existing = await db.query('karyawan', limit: 1);
@@ -157,7 +262,129 @@ class DatabaseHelper {
       await _createPelangganTable(db);
       await _seedPelangganAwal(db);
     }
+    if (oldVersion < 4) {
+      await _createTransaksiTables(db);
+      await _seedTransaksiAwal(db);
+    }
     await _seedProdukAwal(db);
+  }
+
+  Future<int> simpanTransaksi(
+    Transaksi transaksi,
+    List<DetailTransaksi> details,
+  ) async {
+    if (details.isEmpty) {
+      throw ArgumentError('Transaksi harus memiliki minimal satu item.');
+    }
+
+    final db = await database;
+    return db.transaction<int>((txn) async {
+      for (final item in details) {
+        if (item.jumlahQty <= 0) {
+          throw StateError('Jumlah item harus lebih besar dari nol.');
+        }
+        final productRows = await txn.query(
+          'produk',
+          columns: ['stok'],
+          where: 'id = ?',
+          whereArgs: [item.idProduk],
+          limit: 1,
+        );
+        if (productRows.isEmpty) {
+          throw StateError('Produk ${item.namaProduk} tidak ditemukan.');
+        }
+        final stock = productRows.first['stok'] as int;
+        if (stock < item.jumlahQty) {
+          throw StateError(
+            'Stok ${item.namaProduk} tidak mencukupi (tersisa $stock).',
+          );
+        }
+      }
+
+      final transactionId = await txn.insert('transaksi', transaksi.toMap());
+      for (final item in details) {
+        await txn.insert(
+          'detail_transaksi',
+          DetailTransaksi(
+            idTransaksi: transactionId,
+            idProduk: item.idProduk,
+            namaProduk: item.namaProduk,
+            hargaSatuan: item.hargaSatuan,
+            jumlahQty: item.jumlahQty,
+            subtotal: item.subtotal,
+          ).toMap(),
+        );
+        final updatedRows = await txn.rawUpdate(
+          'UPDATE produk SET stok = stok - ? WHERE id = ? AND stok >= ?',
+          [item.jumlahQty, item.idProduk, item.jumlahQty],
+        );
+        if (updatedRows != 1) {
+          throw StateError('Stok ${item.namaProduk} berubah. Coba lagi.');
+        }
+      }
+      return transactionId;
+    });
+  }
+
+  Future<List<Transaksi>> getAllTransaksi() async {
+    final db = await database;
+    final rows = await db.rawQuery('''
+      SELECT t.*, k.nama_karyawan AS nama_karyawan,
+             p.nama_pelanggan AS nama_pelanggan
+      FROM transaksi t
+      LEFT JOIN karyawan k ON t.id_karyawan = k.id
+      LEFT JOIN pelanggan p ON t.id_pelanggan = p.id
+      ORDER BY t.id DESC
+    ''');
+    return rows.map(Transaksi.fromMap).toList();
+  }
+
+  Future<List<DetailTransaksi>> getDetailTransaksi(int transactionId) async {
+    final db = await database;
+    final rows = await db.query(
+      'detail_transaksi',
+      where: 'id_transaksi = ?',
+      whereArgs: [transactionId],
+      orderBy: 'id ASC',
+    );
+    return rows.map(DetailTransaksi.fromMap).toList();
+  }
+
+  Future<Map<String, dynamic>> getRingkasanOmzetHariIni() async {
+    final db = await database;
+    final now = DateTime.now();
+    final prefix =
+        '${now.year}-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')}';
+    final rows = await db.rawQuery(
+      '''
+      SELECT COALESCE(SUM(total_belanja), 0) AS total_omzet,
+             COUNT(*) AS total_transaksi,
+             COALESCE(SUM(total_item), 0) AS total_item_terjual
+      FROM transaksi
+      WHERE tanggal_transaksi LIKE ? AND status_transaksi = 'SELESAI'
+    ''',
+      ['$prefix%'],
+    );
+    final summary = rows.first;
+    return {
+      'total_omzet': (summary['total_omzet'] as num).toDouble(),
+      'total_transaksi': summary['total_transaksi'] as int,
+      'total_item_terjual': summary['total_item_terjual'] as int,
+    };
+  }
+
+  Future<String> generateNomorFaktur() async {
+    final db = await database;
+    final now = DateTime.now();
+    final dateCode =
+        '${now.year}${now.month.toString().padLeft(2, '0')}${now.day.toString().padLeft(2, '0')}';
+    final prefix = 'INV-$dateCode-';
+    final rows = await db.rawQuery(
+      'SELECT COALESCE(MAX(CAST(SUBSTR(nomor_faktur, ?) AS INTEGER)), 0) AS last_number FROM transaksi WHERE nomor_faktur LIKE ?',
+      [prefix.length + 1, '$prefix%'],
+    );
+    final next = (rows.first['last_number'] as int? ?? 0) + 1;
+    return '$prefix${next.toString().padLeft(3, '0')}';
   }
 
   Future<int> insertPelanggan(Pelanggan pelanggan) async {
@@ -175,7 +402,8 @@ class DatabaseHelper {
     final db = await database;
     final rows = await db.query(
       'pelanggan',
-      where: 'nama_pelanggan LIKE ? OR nomor_wa LIKE ? OR kode_pelanggan LIKE ?',
+      where:
+          'nama_pelanggan LIKE ? OR nomor_wa LIKE ? OR kode_pelanggan LIKE ?',
       whereArgs: ['%$keyword%', '%$keyword%', '%$keyword%'],
       orderBy: 'id DESC',
     );

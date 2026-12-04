@@ -1,9 +1,12 @@
 import 'package:flutter/material.dart';
+import 'package:intl/date_symbol_data_local.dart';
 
 import 'pages/main_navigation_page.dart';
 import 'pages/splash_screen_page.dart';
 
-void main() {
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  await initializeDateFormatting('id_ID');
   runApp(const SmartKasirApp());
 }
 
@@ -23,9 +26,7 @@ class SmartKasirApp extends StatelessWidget {
         builder: (context) => SplashScreenPage(
           onFinished: () {
             Navigator.of(context).pushReplacement(
-              MaterialPageRoute(
-                builder: (_) => const MainNavigationPage(),
-              ),
+              MaterialPageRoute(builder: (_) => const MainNavigationPage()),
             );
           },
         ),
