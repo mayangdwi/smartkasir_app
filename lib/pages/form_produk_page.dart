@@ -1,8 +1,12 @@
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:image_picker/image_picker.dart';
 
 import '../models/produk.dart';
 import '../helpers/database_helper.dart';
+import '../helpers/thermal_receipt_helper.dart';
 
 // Halaman Form Tambah dan Edit Produk
 class FormProdukPage extends StatefulWidget {
@@ -34,6 +38,9 @@ class _FormProdukPageState extends State<FormProdukPage> {
   ];
 
   bool _sedangMenyimpan = false;
+  final ImagePicker _imagePicker = ImagePicker();
+  String _gambarUrl =
+      'https://images.unsplash.com/photo-1541167760496-1628856ab772?w=500';
 
   bool get _isEditMode => widget.produk != null;
 
@@ -52,9 +59,33 @@ class _FormProdukPageState extends State<FormProdukPage> {
       _hargaJualController.text = p.hargaJual.toInt().toString();
       _stokController.text = p.stok.toString();
       _diskonController.text = p.diskonPersen.toString();
+      _gambarUrl = p.gambarUrl;
     } else {
       _kodeController.text =
           'PRD-${DateTime.now().millisecondsSinceEpoch.toString().substring(7)}';
+    }
+  }
+
+  Future<void> _ambilFotoProduk(ImageSource source) async {
+    try {
+      final photo = await _imagePicker.pickImage(
+        source: source,
+        maxWidth: 640,
+        maxHeight: 640,
+        imageQuality: 75,
+      );
+      if (photo == null) return;
+      final encoded = base64Encode(await photo.readAsBytes());
+      if (!mounted) return;
+      setState(() => _gambarUrl = 'data:image/jpeg;base64,$encoded');
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Foto produk berhasil dipilih.')),
+      );
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text('Gagal mengambil foto: $error')));
     }
   }
 
@@ -89,7 +120,7 @@ class _FormProdukPageState extends State<FormProdukPage> {
         hargaBeli: beli,
         hargaJual: jual,
         stok: stok,
-        gambarUrl: _isEditMode ? widget.produk!.gambarUrl : 'https://images.unsplash.com/photo-1541167760496-1628856ab772?w=500',
+        gambarUrl: _gambarUrl,
         diskonPersen: diskon,
       );
 
@@ -178,6 +209,50 @@ class _FormProdukPageState extends State<FormProdukPage> {
                 ),
               ),
               const SizedBox(height: 20),
+
+              Card(
+                clipBehavior: Clip.antiAlias,
+                child: Padding(
+                  padding: const EdgeInsets.all(12),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      const Text(
+                        'Foto Produk',
+                        style: TextStyle(fontWeight: FontWeight.bold),
+                      ),
+                      const SizedBox(height: 10),
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(8),
+                        child: ThermalReceiptHelper.buildProductImage(
+                          _gambarUrl,
+                          height: 160,
+                        ),
+                      ),
+                      const SizedBox(height: 10),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        children: [
+                          OutlinedButton.icon(
+                            onPressed: () =>
+                                _ambilFotoProduk(ImageSource.camera),
+                            icon: const Icon(Icons.photo_camera),
+                            label: const Text('Kamera'),
+                          ),
+                          OutlinedButton.icon(
+                            onPressed: () =>
+                                _ambilFotoProduk(ImageSource.gallery),
+                            icon: const Icon(Icons.photo_library_outlined),
+                            label: const Text('Galeri'),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              const SizedBox(height: 16),
 
               // 1. KODE PRODUK
               TextFormField(

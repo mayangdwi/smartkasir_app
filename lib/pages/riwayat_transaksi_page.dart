@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
 import '../helpers/database_helper.dart';
+import '../helpers/thermal_receipt_helper.dart';
 import '../models/transaksi.dart';
 
 class RiwayatTransaksiPage extends StatefulWidget {
@@ -19,6 +20,7 @@ class _RiwayatTransaksiPageState extends State<RiwayatTransaksiPage> {
   );
   late Future<List<Transaksi>> _transactions;
   late Future<Map<String, dynamic>> _summary;
+  late Future<List<Map<String, dynamic>>> _topProducts;
 
   @override
   void initState() {
@@ -29,16 +31,18 @@ class _RiwayatTransaksiPageState extends State<RiwayatTransaksiPage> {
   void _refresh() {
     _transactions = DatabaseHelper.instance.getAllTransaksi();
     _summary = DatabaseHelper.instance.getRingkasanOmzetHariIni();
+    _topProducts = DatabaseHelper.instance.getTopProdukTerlaris(limit: 5);
   }
 
   Future<void> _reload() async {
     setState(_refresh);
-    await Future.wait([_transactions, _summary]);
+    await Future.wait([_transactions, _summary, _topProducts]);
   }
 
   Future<void> _showDetails(Transaksi transaction) async {
-    final details = await DatabaseHelper.instance
-        .getDetailTransaksi(transaction.id!);
+    final details = await DatabaseHelper.instance.getDetailTransaksi(
+      transaction.id!,
+    );
     if (!mounted) return;
     showDialog<void>(
       context: context,
@@ -83,23 +87,42 @@ class _RiwayatTransaksiPageState extends State<RiwayatTransaksiPage> {
             onPressed: () => Navigator.pop(context),
             child: const Text('Tutup'),
           ),
+          FilledButton.tonalIcon(
+            onPressed: () => ThermalReceiptHelper.showThermalPreviewDialog(
+              context,
+              transaksi: transaction,
+              details: details,
+            ),
+            icon: const Icon(Icons.print_outlined),
+            label: const Text('Struk 58 mm'),
+          ),
         ],
       ),
     );
   }
 
   Widget _amountRow(String label, double amount) => Padding(
-        padding: const EdgeInsets.symmetric(vertical: 3),
-        child: Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: [Text(label), Text(_currency.format(amount))],
-        ),
-      );
+    padding: const EdgeInsets.symmetric(vertical: 3),
+    child: Row(
+      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+      children: [Text(label), Text(_currency.format(amount))],
+    ),
+  );
 
   String _formatDate(DateTime date) {
     const months = [
-      'Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun',
-      'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des',
+      'Jan',
+      'Feb',
+      'Mar',
+      'Apr',
+      'Mei',
+      'Jun',
+      'Jul',
+      'Agu',
+      'Sep',
+      'Okt',
+      'Nov',
+      'Des',
     ];
     final day = date.day.toString().padLeft(2, '0');
     final hour = date.hour.toString().padLeft(2, '0');
@@ -115,6 +138,26 @@ class _RiwayatTransaksiPageState extends State<RiwayatTransaksiPage> {
         title: const Text('Riwayat & Laporan'),
         centerTitle: true,
         actions: [
+          IconButton(
+            tooltip: 'Ekspor rekap CSV',
+            onPressed: () async {
+              try {
+                final transactions = await _transactions;
+                if (!context.mounted) return;
+                await ThermalReceiptHelper.showCsvExportDialog(
+                  context,
+                  listTransaksi: transactions,
+                );
+              } catch (error) {
+                if (context.mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(content: Text('Gagal menyiapkan CSV: $error')),
+                  );
+                }
+              }
+            },
+            icon: const Icon(Icons.table_view_outlined),
+          ),
           IconButton(
             tooltip: 'Muat ulang',
             onPressed: _reload,
@@ -166,6 +209,62 @@ class _RiwayatTransaksiPageState extends State<RiwayatTransaksiPage> {
                 );
               },
             ),
+            const SizedBox(height: 18),
+            Text(
+              'Produk Terlaris',
+              style: Theme.of(context).textTheme.titleMedium,
+            ),
+            const SizedBox(height: 8),
+            FutureBuilder<List<Map<String, dynamic>>>(
+              future: _topProducts,
+              builder: (context, snapshot) {
+                if (snapshot.hasError) {
+                  return _infoCard('Analitik gagal dimuat: ${snapshot.error}');
+                }
+                if (!snapshot.hasData) {
+                  return const Padding(
+                    padding: EdgeInsets.all(20),
+                    child: Center(child: CircularProgressIndicator()),
+                  );
+                }
+                final products = snapshot.data!;
+                if (products.isEmpty) {
+                  return _infoCard('Belum ada data penjualan produk.');
+                }
+                return Card(
+                  child: Column(
+                    children: [
+                      for (var index = 0; index < products.length; index++)
+                        ListTile(
+                          leading: CircleAvatar(
+                            backgroundColor: index == 0
+                                ? const Color(0xFFFFF1B8)
+                                : const Color(0xFFE8EEF9),
+                            child: Text(
+                              '#${index + 1}',
+                              style: const TextStyle(
+                                color: Color(0xFF1E3A8A),
+                                fontWeight: FontWeight.bold,
+                              ),
+                            ),
+                          ),
+                          title: Text('${products[index]['nama_produk']}'),
+                          subtitle: Text(
+                            '${products[index]['total_qty']} terjual',
+                          ),
+                          trailing: Text(
+                            _currency.format(
+                              (products[index]['total_omzet'] as num)
+                                  .toDouble(),
+                            ),
+                            style: const TextStyle(fontWeight: FontWeight.w600),
+                          ),
+                        ),
+                    ],
+                  ),
+                );
+              },
+            ),
             const SizedBox(height: 20),
             Text(
               'Daftar Transaksi',
@@ -185,17 +284,24 @@ class _RiwayatTransaksiPageState extends State<RiwayatTransaksiPage> {
                   );
                 }
                 final transactions = snapshot.data!;
-                if (transactions.isEmpty) return _infoCard('Belum ada transaksi.');
+                if (transactions.isEmpty) {
+                  return _infoCard('Belum ada transaksi.');
+                }
                 return Column(
                   children: transactions.map((transaction) {
-                    final date = DateTime.tryParse(transaction.tanggalTransaksi);
+                    final date = DateTime.tryParse(
+                      transaction.tanggalTransaksi,
+                    );
                     return Card(
                       margin: const EdgeInsets.only(bottom: 8),
                       child: ListTile(
                         onTap: () => _showDetails(transaction),
                         leading: const CircleAvatar(
                           backgroundColor: Color(0xFFE8EEF9),
-                          child: Icon(Icons.receipt_long, color: Color(0xFF1E3A8A)),
+                          child: Icon(
+                            Icons.receipt_long,
+                            color: Color(0xFF1E3A8A),
+                          ),
                         ),
                         title: Text(
                           transaction.nomorFaktur,
@@ -223,17 +329,17 @@ class _RiwayatTransaksiPageState extends State<RiwayatTransaksiPage> {
   }
 
   Widget _summaryRow(String label, String value) => Padding(
-        padding: const EdgeInsets.symmetric(vertical: 3),
-        child: Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: [Text(label), Text(value)],
-        ),
-      );
+    padding: const EdgeInsets.symmetric(vertical: 3),
+    child: Row(
+      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+      children: [Text(label), Text(value)],
+    ),
+  );
 
   Widget _infoCard(String message) => Card(
-        child: Padding(
-          padding: const EdgeInsets.all(20),
-          child: Center(child: Text(message)),
-        ),
-      );
+    child: Padding(
+      padding: const EdgeInsets.all(20),
+      child: Center(child: Text(message)),
+    ),
+  );
 }

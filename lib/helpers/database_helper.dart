@@ -387,6 +387,27 @@ class DatabaseHelper {
     return '$prefix${next.toString().padLeft(3, '0')}';
   }
 
+  Future<List<Map<String, dynamic>>> getTopProdukTerlaris({
+    int limit = 5,
+  }) async {
+    final db = await database;
+    final safeLimit = limit.clamp(1, 100);
+    return db.rawQuery(
+      '''
+      SELECT id_produk, nama_produk,
+             COALESCE(SUM(jumlah_qty), 0) AS total_qty,
+             COALESCE(SUM(subtotal), 0) AS total_omzet
+      FROM detail_transaksi
+      INNER JOIN transaksi ON transaksi.id = detail_transaksi.id_transaksi
+      WHERE transaksi.status_transaksi = 'SELESAI'
+      GROUP BY id_produk, nama_produk
+      ORDER BY total_qty DESC, total_omzet DESC
+      LIMIT ?
+    ''',
+      [safeLimit],
+    );
+  }
+
   Future<int> insertPelanggan(Pelanggan pelanggan) async {
     final db = await database;
     return db.insert('pelanggan', pelanggan.toMap());

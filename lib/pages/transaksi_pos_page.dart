@@ -3,6 +3,7 @@ import 'package:intl/intl.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../helpers/database_helper.dart';
+import '../helpers/thermal_receipt_helper.dart';
 import '../models/cart_item.dart';
 import '../models/pelanggan.dart';
 import '../models/produk.dart';
@@ -74,7 +75,8 @@ class _TransaksiPosPageState extends State<TransaksiPosPage> {
       setState(() {
         _customers = customers;
         _cashierId = cashier?.id ?? 1;
-        _cashierName = cashier?.namaKaryawan ??
+        _cashierName =
+            cashier?.namaKaryawan ??
             prefs.getString('active_cashier_name') ??
             'Ahmad Kasir';
       });
@@ -184,6 +186,15 @@ class _TransaksiPosPageState extends State<TransaksiPosPage> {
                 ],
               ),
               const SizedBox(height: 8),
+              ClipRRect(
+                borderRadius: BorderRadius.circular(8),
+                child: ThermalReceiptHelper.buildProductImage(
+                  product.gambarUrl,
+                  height: 82,
+                  width: double.infinity,
+                ),
+              ),
+              const SizedBox(height: 8),
               Expanded(
                 child: Text(
                   product.nama,
@@ -203,7 +214,9 @@ class _TransaksiPosPageState extends State<TransaksiPosPage> {
               Row(
                 children: [
                   Icon(
-                    outOfStock ? Icons.cancel_outlined : Icons.inventory_2_outlined,
+                    outOfStock
+                        ? Icons.cancel_outlined
+                        : Icons.inventory_2_outlined,
                     size: 14,
                     color: outOfStock
                         ? Colors.red
@@ -260,7 +273,10 @@ class _TransaksiPosPageState extends State<TransaksiPosPage> {
                   children: [
                     Row(
                       children: [
-                        const Icon(Icons.shopping_cart, color: Color(0xFF1E3A8A)),
+                        const Icon(
+                          Icons.shopping_cart,
+                          color: Color(0xFF1E3A8A),
+                        ),
                         const SizedBox(width: 8),
                         Expanded(
                           child: Text(
@@ -290,7 +306,9 @@ class _TransaksiPosPageState extends State<TransaksiPosPage> {
                             contentPadding: EdgeInsets.zero,
                             title: Text(
                               item.produk.nama,
-                              style: const TextStyle(fontWeight: FontWeight.w600),
+                              style: const TextStyle(
+                                fontWeight: FontWeight.w600,
+                              ),
                             ),
                             subtitle: Text(
                               '${_currency.format(item.produk.hargaJual)} × ${item.kuantiti} = ${_currency.format(item.subtotal)}',
@@ -300,7 +318,8 @@ class _TransaksiPosPageState extends State<TransaksiPosPage> {
                               children: [
                                 IconButton(
                                   tooltip: 'Kurangi',
-                                  onPressed: () => updateCart(() => _removeOne(id)),
+                                  onPressed: () =>
+                                      updateCart(() => _removeOne(id)),
                                   icon: const Icon(Icons.remove_circle_outline),
                                 ),
                                 Text('${item.kuantiti}'),
@@ -308,13 +327,19 @@ class _TransaksiPosPageState extends State<TransaksiPosPage> {
                                   tooltip: 'Tambah',
                                   onPressed: item.kuantiti >= item.produk.stok
                                       ? null
-                                      : () => updateCart(() => _addToCart(item.produk)),
+                                      : () => updateCart(
+                                          () => _addToCart(item.produk),
+                                        ),
                                   icon: const Icon(Icons.add_circle_outline),
                                 ),
                                 IconButton(
                                   tooltip: 'Hapus item',
-                                  onPressed: () => updateCart(() => _cart.remove(id)),
-                                  icon: const Icon(Icons.delete_outline, color: Colors.red),
+                                  onPressed: () =>
+                                      updateCart(() => _cart.remove(id)),
+                                  icon: const Icon(
+                                    Icons.delete_outline,
+                                    color: Colors.red,
+                                  ),
                                 ),
                               ],
                             ),
@@ -438,8 +463,11 @@ class _TransaksiPosPageState extends State<TransaksiPosPage> {
                           controller.text = total.toStringAsFixed(0);
                         }),
                       ),
-                      for (final preset in [20000, 50000, 100000]
-                          .where((value) => value >= total))
+                      for (final preset in [
+                        20000,
+                        50000,
+                        100000,
+                      ].where((value) => value >= total))
                         ActionChip(
                           label: Text(_currency.format(preset)),
                           onPressed: () => setDialogState(() {
@@ -476,9 +504,9 @@ class _TransaksiPosPageState extends State<TransaksiPosPage> {
               FilledButton(
                 onPressed: paidInFull
                     ? () => Navigator.pop(
-                          dialogContext,
-                          _PaymentInput(amountPaid, change, method),
-                        )
+                        dialogContext,
+                        _PaymentInput(amountPaid, change, method),
+                      )
                     : null,
                 child: const Text('Selesaikan Transaksi'),
               ),
@@ -508,14 +536,18 @@ class _TransaksiPosPageState extends State<TransaksiPosPage> {
         .map((item) => '${item.produk.nama} × ${item.kuantiti}')
         .toList();
 
-    final details = _cart.values.map((item) => DetailTransaksi(
-      idTransaksi: 0,
-      idProduk: item.produk.id!,
-      namaProduk: item.produk.nama,
-      hargaSatuan: item.produk.hargaJual,
-      jumlahQty: item.kuantiti,
-      subtotal: item.subtotal,
-    )).toList();
+    final details = _cart.values
+        .map(
+          (item) => DetailTransaksi(
+            idTransaksi: 0,
+            idProduk: item.produk.id!,
+            namaProduk: item.produk.nama,
+            hargaSatuan: item.produk.hargaJual,
+            jumlahQty: item.kuantiti,
+            subtotal: item.subtotal,
+          ),
+        )
+        .toList();
 
     try {
       final number = await DatabaseHelper.instance.generateNomorFaktur();
@@ -529,6 +561,8 @@ class _TransaksiPosPageState extends State<TransaksiPosPage> {
         nominalBayar: payment.amount,
         nominalKembali: payment.change,
         metodePembayaran: payment.method,
+        namaKaryawan: _cashierName,
+        namaPelanggan: customerName,
       );
       await DatabaseHelper.instance.simpanTransaksi(transaction, details);
       if (!mounted) return;
@@ -558,15 +592,31 @@ class _TransaksiPosPageState extends State<TransaksiPosPage> {
                   Text('Kasir: $_cashierName'),
                   Text('Pelanggan: $customerName'),
                   const Divider(),
-                  ...receiptLines.map((line) => Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 2),
-                    child: Text(line),
-                  )),
+                  ...receiptLines.map(
+                    (line) => Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 2),
+                      child: Text(line),
+                    ),
+                  ),
                   const Divider(),
                   Text('Total: ${_currency.format(total)}'),
                   Text('Bayar: ${_currency.format(payment.amount)}'),
                   Text('Kembali: ${_currency.format(payment.change)}'),
                   Text('Metode: ${payment.method}'),
+                  const SizedBox(height: 12),
+                  SizedBox(
+                    width: double.infinity,
+                    child: OutlinedButton.icon(
+                      onPressed: () =>
+                          ThermalReceiptHelper.showThermalPreviewDialog(
+                            context,
+                            transaksi: transaction,
+                            details: details,
+                          ),
+                      icon: const Icon(Icons.print_outlined),
+                      label: const Text('Struk Thermal 58 mm'),
+                    ),
+                  ),
                 ],
               ),
             ),
@@ -610,7 +660,10 @@ class _TransaksiPosPageState extends State<TransaksiPosPage> {
                   backgroundColor: Color(0xFFE8EEF9),
                   child: Icon(Icons.badge_outlined, color: Color(0xFF1E3A8A)),
                 ),
-                title: const Text('Kasir bertugas', style: TextStyle(fontSize: 11)),
+                title: const Text(
+                  'Kasir bertugas',
+                  style: TextStyle(fontSize: 11),
+                ),
                 subtitle: Text(
                   _cashierName,
                   style: const TextStyle(fontWeight: FontWeight.bold),
@@ -622,20 +675,25 @@ class _TransaksiPosPageState extends State<TransaksiPosPage> {
                 decoration: const InputDecoration(
                   labelText: 'Pelanggan',
                   border: OutlineInputBorder(),
-                  contentPadding: EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                  contentPadding: EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 8,
+                  ),
                 ),
                 items: [
                   const DropdownMenuItem<int?>(
                     value: null,
                     child: Text('Pelanggan Umum'),
                   ),
-                  ..._customers.map((customer) => DropdownMenuItem<int?>(
-                    value: customer.id,
-                    child: Text(
-                      '${customer.namaPelanggan} (${customer.kodePelanggan})',
-                      overflow: TextOverflow.ellipsis,
+                  ..._customers.map(
+                    (customer) => DropdownMenuItem<int?>(
+                      value: customer.id,
+                      child: Text(
+                        '${customer.namaPelanggan} (${customer.kodePelanggan})',
+                        overflow: TextOverflow.ellipsis,
+                      ),
                     ),
-                  )),
+                  ),
                 ],
                 onChanged: (value) => setState(() => _customerId = value),
               );
@@ -706,20 +764,27 @@ class _TransaksiPosPageState extends State<TransaksiPosPage> {
                   return const Center(child: CircularProgressIndicator());
                 }
                 if (snapshot.hasError) {
-                  return Center(child: Text('Gagal memuat produk: ${snapshot.error}'));
+                  return Center(
+                    child: Text('Gagal memuat produk: ${snapshot.error}'),
+                  );
                 }
                 final products = snapshot.data ?? [];
                 if (products.isEmpty) {
-                  return const Center(child: Text('Tidak ada produk ditemukan.'));
+                  return const Center(
+                    child: Text('Tidak ada produk ditemukan.'),
+                  );
                 }
                 return LayoutBuilder(
                   builder: (context, constraints) {
-                    final columns = (constraints.maxWidth / 180).floor().clamp(1, 5);
+                    final columns = (constraints.maxWidth / 180).floor().clamp(
+                      1,
+                      5,
+                    );
                     return GridView.builder(
                       padding: const EdgeInsets.fromLTRB(12, 4, 12, 16),
                       gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
                         crossAxisCount: columns,
-                        mainAxisExtent: 170,
+                        mainAxisExtent: 240,
                         crossAxisSpacing: 10,
                         mainAxisSpacing: 10,
                       ),
